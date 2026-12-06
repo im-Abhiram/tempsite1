@@ -16,7 +16,8 @@ from employees.models import (
 )
 from attendance.models import AttendanceRecord, AttendanceStatus
 from payroll.models import PayrollPeriod, PayrollStatement, PayrollStatus
-from payroll.services import generate_payroll_period, finalize_payroll_period
+from payroll.forms import GeneratePayrollForm
+from payroll.services import generate_payroll_period, finalize_payroll_period, get_period_dates
 
 User = get_user_model()
 
@@ -243,9 +244,10 @@ class PayrollEngineTests(TestCase):
         self.assertEqual(res_finalize.status_code, 200)
 
     def test_all_four_payroll_periods_supported(self):
-        """Verify generation succeeds across all 4 cycles: Weekly, Biweekly, Three-Weekly, Monthly."""
+        """Verify generation succeeds across all cycles: Weekly (7d), Weekly (6d Mon-Sat), Biweekly, Three-Weekly, Monthly."""
         cycles = [
             (PayrollCycle.WEEKLY, datetime.date(2026, 1, 1), datetime.date(2026, 1, 7)),
+            (PayrollCycle.WEEKLY_6DAY, datetime.date(2026, 2, 16), datetime.date(2026, 2, 21)),
             (PayrollCycle.BIWEEKLY, datetime.date(2026, 1, 8), datetime.date(2026, 1, 21)),
             (PayrollCycle.THREE_WEEKLY, datetime.date(2026, 1, 22), datetime.date(2026, 2, 11)),
             (PayrollCycle.MONTHLY, datetime.date(2026, 3, 1), datetime.date(2026, 3, 31)),
@@ -402,6 +404,124 @@ class PayrollEngineTests(TestCase):
                 requested_by=self.accountant,
                 department=dept2,
             )
+
+    def test_six_day_mon_sat_payroll_generation_and_calculations(self):
+        """Verify 6-day Mon-Sat weekly payroll generation, calculations, form validation, and reports."""
+        # Mon Nov 30, 2026 to Sat Dec 5, 2026 (6 days)
+        start_date = datetime.date(2026, 11, 30)
+        end_date = datetime.date(2026, 12, 5)
+        self.assertEqual(start_date.weekday(), 0)  # Monday
+        self.assertEqual(end_date.weekday(), 5)    # Saturday
+
+        # get_period_dates helper check (Wednesday Dec 2 -> Mon Nov 30 to Sat Dec 5)
+        calc_start, calc_end = get_period_dates(PayrollCycle.WEEKLY_6DAY, datetime.date(2026, 12, 2), self.settings)
+        self.assertEqual(calc_start, start_date)
+        self.assertEqual(calc_end, end_date)
+
+        tz = timezone.get_current_timezone()
+        for offset in range(6):
+            cur_date = start_date + datetime.timedelta(days=offset)
+            # Hourly employee: 8 regular hours each day -> 48 regular hours total
+            c_in = timezone.make_aware(datetime.datetime.combine(cur_date, datetime.time(9, 0)), tz)
+            c_out = timezone.make_aware(datetime.datetime.combine(cur_date, datetime.time(18, 0)), tz)
+            rec = AttendanceRecord(
+                employee=self.emp_hourly,
+                work_date=cur_date,
+                check_in=c_in,
+                check_out=c_out,
+                break_duration_minutes=60,
+                status=AttendanceStatus.PRESENT,
+                created_by=self.accountant,
+            )
+            rec.calculate_hours(Decimal("8.00"))
+            rec.save()
+
+            # Daily wage & monthly salaried employees: present all 6 days Mon-Sat
+            for emp in (self.emp_daily, self.emp_monthly):
+                AttendanceRecord.objects.create(
+                    employee=emp,
+                    work_date=cur_date,
+                    status=AttendanceStatus.PRESENT,
+                    net_working_hours=Decimal("8.00"),
+                    regular_hours=Decimal("8.00"),
+                    created_by=self.accountant,
+                )
+
+        # Submit through the web view POST
+        self.client.force_login(self.accountant)
+        res = self.client.post(reverse("payroll:generate"), {
+            "cycle_type": PayrollCycle.WEEKLY_6DAY,
+            "start_date": "2026-11-30",
+            "end_date": "2026-12-05",
+            "notes": "Mon-Sat 6 Day Cycle",
+        })
+        self.assertEqual(res.status_code, 302)
+
+        period = PayrollPeriod.objects.get(cycle_type=PayrollCycle.WEEKLY_6DAY, start_date=start_date)
+        self.assertEqual(period.end_date, end_date)
+        self.assertEqual(period.duration_days, 6)
+        self.assertEqual(period.statements.count(), 3)
+
+        # Hourly: 48 hrs * 200 = 9600.00
+        stmt_h = period.statements.get(employee=self.emp_hourly)
+        self.assertEqual(stmt_h.regular_hours, Decimal("48.00"))
+        self.assertEqual(stmt_h.scheduled_hours, Decimal("48.0000"))
+        self.assertEqual(stmt_h.base_pay, Decimal("9600.00"))
+
+        # Daily: 6 days * 1000 = 6000.00
+        stmt_d = period.statements.get(employee=self.emp_daily)
+        self.assertEqual(stmt_d.payable_days, Decimal("6.0000"))
+        self.assertEqual(stmt_d.base_pay, Decimal("6000.00"))
+
+        # Monthly: 30000 * (6/31) * (6/6) = 5806.45 (December has 31 days)
+        stmt_m = period.statements.get(employee=self.emp_monthly)
+        self.assertEqual(stmt_m.payable_days, Decimal("6.0000"))
+        self.assertEqual(stmt_m.base_pay, Decimal("5806.45"))
+
+        # Verify CSV export & Excel wage sheet work for WEEKLY_6DAY
+        res_csv = self.client.get(reverse("reports:payroll_cycle_csv") + f"?cycle={PayrollCycle.WEEKLY_6DAY}")
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn(b"Weekly (6 days", res_csv.content)
+
+        res_excel = self.client.get(reverse("reports:payroll_excel", kwargs={"period_pk": period.pk}))
+        self.assertEqual(res_excel.status_code, 200)
+
+        # Weekly overlap prevention between WEEKLY and WEEKLY_6DAY on same week
+        with self.assertRaises(ValueError):
+            generate_payroll_period(
+                cycle_type=PayrollCycle.WEEKLY,
+                start_date=datetime.date(2026, 11, 30),
+                end_date=datetime.date(2026, 12, 6),
+                requested_by=self.accountant,
+            )
+
+    def test_six_day_form_validation_rules(self):
+        """Verify GeneratePayrollForm validates 6-day Mon-Sat vs 7-day weekly lengths cleanly."""
+        # Valid 6-day Mon-Sat
+        form_valid = GeneratePayrollForm(data={
+            "cycle_type": PayrollCycle.WEEKLY_6DAY,
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-12",
+        })
+        self.assertTrue(form_valid.is_valid(), form_valid.errors)
+
+        # Invalid 7-day range on WEEKLY_6DAY
+        form_too_long = GeneratePayrollForm(data={
+            "cycle_type": PayrollCycle.WEEKLY_6DAY,
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-13",
+        })
+        self.assertFalse(form_too_long.is_valid())
+
+        # Selecting WEEKLY (7d) with 6 days gives helpful guidance error
+        form_wrong_weekly = GeneratePayrollForm(data={
+            "cycle_type": PayrollCycle.WEEKLY,
+            "start_date": "2026-12-07",
+            "end_date": "2026-12-12",
+        })
+        self.assertFalse(form_wrong_weekly.is_valid())
+        self.assertIn("Weekly (6 days", " ".join(form_wrong_weekly.non_field_errors()))
+
 
 
 

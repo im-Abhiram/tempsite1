@@ -29,7 +29,7 @@ class PayrollStatus(models.TextChoices):
 
 class PayrollPeriod(models.Model):
     """
-    Represents a payroll cycle (weekly / biweekly / 3-weekly / monthly).
+    Represents a payroll cycle (weekly 7d / weekly 6d Mon–Sat / biweekly / 3-weekly / monthly).
     One PayrollPeriod → many PayrollStatements (one per employee).
     """
 
@@ -146,9 +146,15 @@ class PayrollPeriod(models.Model):
         return self.generated_by
 
     def validate_no_overlap(self):
-        """Prevent overlapping payroll periods of the same cycle type for the same department or all departments."""
+        """Prevent overlapping payroll periods of the same cycle family for the same department or all departments."""
+        weekly_cycles = {PayrollCycle.WEEKLY, PayrollCycle.WEEKLY_6DAY}
+        if self.cycle_type in weekly_cycles:
+            cycle_filter = {"cycle_type__in": list(weekly_cycles)}
+        else:
+            cycle_filter = {"cycle_type": self.cycle_type}
+
         qs = PayrollPeriod.objects.filter(
-            cycle_type=self.cycle_type,
+            **cycle_filter,
             start_date__lte=self.end_date,
             end_date__gte=self.start_date,
         ).exclude(status=PayrollStatus.REVERSED).exclude(pk=self.pk)
@@ -163,7 +169,7 @@ class PayrollPeriod(models.Model):
             dept_name = dup.department.name if dup.department else "All Departments"
             raise ValueError(
                 f"Payroll period {self.start_date}–{self.end_date} overlaps with "
-                f"an existing {self.cycle_type} period ({dept_name})."
+                f"an existing {dup.get_cycle_type_display()} period ({dept_name})."
             )
 
 

@@ -178,13 +178,18 @@
             </td>
           </tr>
           <tr>
-            <td class="fw-semibold">Weekly / Biweekly Payroll</td>
+            <td class="fw-semibold">Weekly Payroll (6-Day & 7-Day)</td>
             <td class="small text-muted">Short-cycle payroll records for wage & hourly staff.</td>
             <td><span class="badge bg-secondary-subtle text-secondary">CSV</span></td>
             <td class="text-end">
-              <a href="{% url 'reports:payroll_cycle_csv' %}?cycle=WEEKLY" class="btn btn-outline-primary btn-sm">
-                <i class="bi bi-download me-1"></i> Export
-              </a>
+              <div class="d-inline-flex gap-1">
+                <a href="{% url 'reports:payroll_cycle_csv' %}?cycle=WEEKLY_6DAY" class="btn btn-outline-teal btn-sm">
+                  <i class="bi bi-download me-1"></i> Mon–Sat (6d)
+                </a>
+                <a href="{% url 'reports:payroll_cycle_csv' %}?cycle=WEEKLY" class="btn btn-outline-primary btn-sm">
+                  <i class="bi bi-download me-1"></i> 7-Day
+                </a>
+              </div>
             </td>
           </tr>
           {% endif %}

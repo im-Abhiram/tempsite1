@@ -163,6 +163,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
 class PayrollCycle(models.TextChoices):
     WEEKLY = "WEEKLY", "Weekly (7 days)"
+    WEEKLY_6DAY = "WEEKLY_6DAY", "Weekly (6 days, Mon–Sat)"
     BIWEEKLY = "BIWEEKLY", "Biweekly (14 days)"
     THREE_WEEKLY = "THREE_WEEKLY", "Three-Weekly (21 days)"
     MONTHLY = "MONTHLY", "Monthly"

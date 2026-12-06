@@ -46,8 +46,18 @@ class GeneratePayrollForm(forms.Form):
                 raise forms.ValidationError("End date must be after start date.")
             duration = (end - start).days + 1
 
-            expected = {"WEEKLY": 7, "BIWEEKLY": 14, "THREE_WEEKLY": 21}
+            expected = {
+                PayrollCycle.WEEKLY: 7,
+                PayrollCycle.WEEKLY_6DAY: 6,
+                PayrollCycle.BIWEEKLY: 14,
+                PayrollCycle.THREE_WEEKLY: 21,
+            }
             if cycle in expected and duration != expected[cycle]:
+                if cycle == PayrollCycle.WEEKLY and duration == 6:
+                    raise forms.ValidationError(
+                        "Weekly (7 days) payroll must cover exactly 7 days (you specified 6 days). "
+                        "Select 'Weekly (6 days, Mon–Sat)' for a 6-day Mon–Sat payroll."
+                    )
                 raise forms.ValidationError(
                     f"{dict(PayrollCycle.choices)[cycle]} payroll must cover exactly "
                     f"{expected[cycle]} days (you specified {duration} days)."

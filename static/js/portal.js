@@ -516,6 +516,110 @@ function initPortal() {
 
     updateAttendanceFilter();
   }
+
+  // ── 12. Generate Payroll Cycle Date Helpers (6-Day Mon-Sat / 7-Day / etc.) ─
+  const payrollForm = document.getElementById('payrollGenerateForm');
+  if (payrollForm) {
+    const cycleSelect = payrollForm.querySelector('#id_cycle_type');
+    const startInput = payrollForm.querySelector('#id_start_date');
+    const endInput = payrollForm.querySelector('#id_end_date');
+
+    function formatUTCDate(dateObj) {
+      const y = dateObj.getUTCFullYear();
+      const m = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseISOToUTC(isoStr) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return null;
+      const parts = isoStr.split('-').map(Number);
+      return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    }
+
+    function computeEndDateForCycle(cycle, startUTC) {
+      if (!startUTC) return '';
+      const y = startUTC.getUTCFullYear();
+      const m = startUTC.getUTCMonth();
+      const d = startUTC.getUTCDate();
+
+      if (cycle === 'WEEKLY_6DAY') {
+        return formatUTCDate(new Date(Date.UTC(y, m, d + 5)));
+      } else if (cycle === 'WEEKLY') {
+        return formatUTCDate(new Date(Date.UTC(y, m, d + 6)));
+      } else if (cycle === 'BIWEEKLY') {
+        return formatUTCDate(new Date(Date.UTC(y, m, d + 13)));
+      } else if (cycle === 'THREE_WEEKLY') {
+        return formatUTCDate(new Date(Date.UTC(y, m, d + 20)));
+      } else if (cycle === 'MONTHLY') {
+        if (d === 1) {
+          return formatUTCDate(new Date(Date.UTC(y, m + 1, 0)));
+        }
+        return formatUTCDate(new Date(Date.UTC(y, m + 1, d - 1)));
+      }
+      return '';
+    }
+
+    function syncEndDateFromStart() {
+      if (!cycleSelect || !startInput || !endInput) return;
+      const startUTC = parseISOToUTC(startInput.value);
+      if (!startUTC) return;
+      const computedEnd = computeEndDateForCycle(cycleSelect.value, startUTC);
+      if (computedEnd) {
+        endInput.value = computedEnd;
+      }
+    }
+
+    if (cycleSelect) {
+      cycleSelect.addEventListener('change', syncEndDateFromStart);
+    }
+    if (startInput) {
+      startInput.addEventListener('change', syncEndDateFromStart);
+    }
+
+    payrollForm.querySelectorAll('[data-cycle-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const preset = btn.getAttribute('data-cycle-preset');
+        const now = new Date();
+        const todayUTC = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+        const dow = todayUTC.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+        const diffToMon = dow === 0 ? -6 : 1 - dow;
+        const thisMon = new Date(Date.UTC(
+          todayUTC.getUTCFullYear(),
+          todayUTC.getUTCMonth(),
+          todayUTC.getUTCDate() + diffToMon
+        ));
+
+        let startUTC;
+        let endUTC;
+        let targetCycle;
+
+        if (preset === 'this_6d') {
+          targetCycle = 'WEEKLY_6DAY';
+          startUTC = thisMon;
+          endUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() + 5));
+        } else if (preset === 'last_6d') {
+          targetCycle = 'WEEKLY_6DAY';
+          startUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() - 7));
+          endUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() - 2));
+        } else if (preset === 'this_7d') {
+          targetCycle = 'WEEKLY';
+          startUTC = thisMon;
+          endUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() + 6));
+        } else if (preset === 'last_7d') {
+          targetCycle = 'WEEKLY';
+          startUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() - 7));
+          endUTC = new Date(Date.UTC(thisMon.getUTCFullYear(), thisMon.getUTCMonth(), thisMon.getUTCDate() - 1));
+        }
+
+        if (targetCycle && startUTC && endUTC) {
+          if (cycleSelect) cycleSelect.value = targetCycle;
+          if (startInput) startInput.value = formatUTCDate(startUTC);
+          if (endInput) endInput.value = formatUTCDate(endUTC);
+        }
+      });
+    });
+  }
 }
 
 // ── Initialize Portal Execution (Safe DOM ready guard) ──────────────────

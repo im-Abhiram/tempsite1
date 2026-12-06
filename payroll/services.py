@@ -1,7 +1,7 @@
 """
 Thamarayyath Employee Portal — Payroll Calculation Engine.
 
-Supports: Weekly (7d), Biweekly (14d), Three-Weekly (21d), Monthly payroll.
+Supports: Weekly (7d), Weekly (6d Mon–Sat), Biweekly (14d), Three-Weekly (21d), Monthly payroll.
 Salary methods: Hourly, Daily-Wage, Monthly-Salaried.
 
 All monetary arithmetic uses Python Decimal to avoid floating-point errors.
@@ -36,9 +36,13 @@ def get_period_dates(cycle_type: str, reference_date: datetime.date, settings_ob
     Returns (start_date, end_date).
     """
     if cycle_type == "WEEKLY":
-        # Week starting Monday through Sunday
+        # Week starting Monday through Sunday (7 days)
         start = reference_date - datetime.timedelta(days=reference_date.weekday())
         end = start + datetime.timedelta(days=6)
+    elif cycle_type == "WEEKLY_6DAY":
+        # Work week starting Monday through Saturday (6 days)
+        start = reference_date - datetime.timedelta(days=reference_date.weekday())
+        end = start + datetime.timedelta(days=5)
     elif cycle_type == "BIWEEKLY":
         start = reference_date - datetime.timedelta(days=reference_date.weekday())
         end = start + datetime.timedelta(days=13)

@@ -24,7 +24,8 @@
             <i class="bi bi-info-circle-fill text-teal me-1"></i> Pay Cycle Rules
           </div>
           <ul class="mb-0 text-muted small ps-3">
-            <li><strong>Weekly</strong>: Exactly 7 calendar days inclusive (e.g., Monday to Sunday).</li>
+            <li><strong>Weekly (7 Days)</strong>: Exactly 7 calendar days inclusive (e.g., Monday to Sunday).</li>
+            <li><strong>Weekly (6 Days, Mon–Sat)</strong>: Exactly 6 calendar days inclusive (e.g., Monday to Saturday).</li>
             <li><strong>Bi-Weekly</strong>: Exactly 14 calendar days.</li>
             <li><strong>Three-Weekly</strong>: Exactly 21 calendar days.</li>
             <li><strong>Monthly</strong>: Typically 1st to last day of the calendar month.</li>
@@ -37,13 +38,32 @@
           </div>
         {% endif %}
 
-        <form method="post" class="needs-double-submit-guard">
+        <form method="post" id="payrollGenerateForm" class="needs-double-submit-guard">
           {% csrf_token %}
 
           <div class="mb-3">
             <label for="id_cycle_type" class="form-label fw-semibold" style="font-size: 13px;">Payroll Cycle Type *</label>
             {{ form.cycle_type }}
             {% if form.cycle_type.errors %}<div class="text-danger small mt-1">{% for e in form.cycle_type.errors %}{{ e }}{% endfor %}</div>{% endif %}
+          </div>
+
+          <!-- Quick Period Presets -->
+          <div class="mb-3">
+            <div class="small text-muted fw-semibold mb-1">Quick Fill Week:</div>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-outline-teal btn-sm" data-cycle-preset="this_6d">
+                <i class="bi bi-calendar-week me-1"></i>This Mon–Sat (6d)
+              </button>
+              <button type="button" class="btn btn-outline-teal btn-sm" data-cycle-preset="last_6d">
+                <i class="bi bi-calendar-minus me-1"></i>Last Mon–Sat (6d)
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-cycle-preset="this_7d">
+                This Mon–Sun (7d)
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-cycle-preset="last_7d">
+                Last Mon–Sun (7d)
+              </button>
+            </div>
           </div>
 
           <div class="mb-3">
